@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { slugify, buildSlugs, placeIdForSlug, placePath, buildSitemapEntries, nearbyPlaces } from "./slugs.ts";
+import { slugify, buildSlugs, placeIdForSlug, placePath, buildSitemapEntries, nearbyPlaces, duplicateGroups, resolveSlug, dedupeAlt } from "./slugs.ts";
 
 const P = (id, n, ll = [35, 31]) => ({ id, n, t: "settlement", ll, c: 500, v: [] });
 
@@ -71,4 +71,30 @@ test("nearbyPlaces returns closest others, excluding self, deterministic", () =>
   const places = [P("a", "A", [35, 31]), P("b", "B", [35.1, 31]), P("c", "C", [36, 31]), P("d", "D", [35.05, 31])];
   assert.deepEqual(nearbyPlaces(places[0], places, 2).map((p) => p.id), ["d", "b"]);
   assert.deepEqual(nearbyPlaces(places[0], places, 9).map((p) => p.id), ["d", "b", "c"]);
+});
+
+test("duplicate bare slug resolves to a disambiguation group; unknown slug is null", () => {
+  const places = [P("aaa1111", "Bethel 1"), P("bbb2222", "Bethel 2"), P("ccc3333", "Hebron")];
+  const m = buildSlugs(places);
+  const g = duplicateGroups(places, m);
+  assert.deepEqual([...g.keys()], ["bethel"]);
+  assert.deepEqual(resolveSlug("bethel", m, g), { kind: "group", ids: ["aaa1111", "bbb2222"] });
+  assert.deepEqual(resolveSlug("bethel-aaa1111", m, g), { kind: "place", id: "aaa1111" });
+  assert.deepEqual(resolveSlug("hebron", m, g), { kind: "place", id: "ccc3333" });
+  assert.equal(resolveSlug("nope", m, g), null);
+  assert.equal(resolveSlug("__proto__", m, g), null);
+  assert.equal(resolveSlug("constructor", m, g), null);
+});
+
+test("sitemap includes disambiguation pages", () => {
+  const places = [P("aaa1111", "Bethel 1"), P("bbb2222", "Bethel 2")];
+  const m = buildSlugs(places);
+  const urls = buildSitemapEntries("https://e.test", places, m, duplicateGroups(places, m)).map((x) => x.url);
+  assert.ok(urls.includes("https://e.test/place/bethel"));
+  assert.equal(urls.length, 5);
+});
+
+test("dedupeAlt drops the place name and case-insensitive repeats", () => {
+  assert.deepEqual(dedupeAlt("Antioch", ["Antioch", "antioch", "Antioch of Syria", "ANTIOCH OF SYRIA", " "]), ["Antioch of Syria"]);
+  assert.deepEqual(dedupeAlt("X", undefined), []);
 });

@@ -58,11 +58,52 @@ export function placeIdForSlug(slug: string, slugs: ReadonlyMap<string, string>)
   return null;
 }
 
+/** Plain slug for a place, before any duplicate suffix. */
+const plainSlug = (p: Place) => slugify(baseName(p.n)) || `place-${slugify(p.id) || "x"}`;
+
+/**
+ * Bare-name slugs shared by 2 or more places (for example "bethel"), mapped to the ids in that group.
+ * A bare slug that is already some place's own slug is not a group.
+ */
+export function duplicateGroups(places: Place[], slugs: ReadonlyMap<string, string>): Map<string, string[]> {
+  const taken = new Set(slugs.values());
+  const by = new Map<string, string[]>();
+  for (const p of [...places].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    const s = plainSlug(p);
+    by.set(s, [...(by.get(s) ?? []), p.id]);
+  }
+  const out = new Map<string, string[]>();
+  for (const [s, ids] of by) if (ids.length > 1 && !taken.has(s)) out.set(s, ids);
+  return out;
+}
+
+export type SlugTarget = { kind: "place"; id: string } | { kind: "group"; ids: string[] } | null;
+
+/** Resolve a URL slug to a place page, a disambiguation page, or null (404). */
+export function resolveSlug(slug: string, slugs: ReadonlyMap<string, string>, groups: ReadonlyMap<string, string[]>): SlugTarget {
+  const id = placeIdForSlug(slug, slugs);
+  if (id) return { kind: "place", id };
+  const ids = Object.hasOwn(Object.fromEntries(groups), slug) ? groups.get(slug) : undefined;
+  return ids ? { kind: "group", ids } : null;
+}
+
+/** Alternate names without the place name itself or case-insensitive repeats. */
+export function dedupeAlt(name: string, alt: string[] | undefined): string[] {
+  const seen = new Set([name.trim().toLowerCase()]);
+  const out: string[] = [];
+  for (const a of alt ?? []) {
+    const k = a.trim().toLowerCase();
+    if (k && !seen.has(k)) { seen.add(k); out.push(a); }
+  }
+  return out;
+}
+
 /** Sitemap entries: the home page, the about page, then one entry per place. */
 export function buildSitemapEntries(
   siteUrl: string,
   places: Place[],
   slugs: ReadonlyMap<string, string>,
+  groups: ReadonlyMap<string, string[]> = new Map(),
 ): MetadataRoute.Sitemap {
   const entries: MetadataRoute.Sitemap = [
     { url: siteUrl, changeFrequency: "monthly", priority: 1 },
@@ -72,6 +113,7 @@ export function buildSitemapEntries(
     const s = slugs.get(p.id);
     if (s) entries.push({ url: `${siteUrl}${placePath(s)}`, changeFrequency: "yearly", priority: 0.5 });
   }
+  for (const s of groups.keys()) entries.push({ url: `${siteUrl}${placePath(s)}`, changeFrequency: "yearly", priority: 0.5 });
   return entries;
 }
 

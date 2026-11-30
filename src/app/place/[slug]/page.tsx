@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { groupVerses } from "@/lib/bible";
-import { hints, people, places, slugs, SITE_URL } from "@/lib/place-index";
-import { nearbyPlaces, placeIdForSlug, placePath } from "@/lib/slugs";
+import { groups, hints, people, places, slugs, SITE_URL } from "@/lib/place-index";
+import { dedupeAlt, nearbyPlaces, placePath, resolveSlug } from "@/lib/slugs";
 import { withPlace } from "@/lib/place-url";
 import { TIER_LABEL, baseName, tierOf } from "@/lib/types";
 import { Swatch } from "@/components/Legend";
@@ -11,12 +11,17 @@ import { Swatch } from "@/components/Legend";
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return places.map((p) => ({ slug: slugs.get(p.id)! }));
+  return [...places.map((p) => ({ slug: slugs.get(p.id)! })), ...[...groups.keys()].map((slug) => ({ slug }))];
 }
 
 function find(slug: string) {
-  const id = placeIdForSlug(slug, slugs);
-  return id ? places.find((p) => p.id === id) : undefined;
+  const t = resolveSlug(slug, slugs, groups);
+  return t?.kind === "place" ? places.find((p) => p.id === t.id) : undefined;
+}
+
+function findGroup(slug: string) {
+  const t = resolveSlug(slug, slugs, groups);
+  return t?.kind === "group" ? t.ids.map((id) => places.find((p) => p.id === id)!) : undefined;
 }
 
 const displayName = (id: string, n: string) => baseName(n) + (hints[id] ? ` (${hints[id]})` : "");
@@ -24,7 +29,16 @@ const era = (y?: number) => (y === undefined ? "" : y < 0 ? `${-y} BC` : `AD ${y
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const p = find((await params).slug);
+  const slug = (await params).slug;
+  const g = findGroup(slug);
+  if (g) {
+    const n = baseName(g[0].n);
+    const title = `${n} in the Bible: ${g.length} possible places | Bible Atlas`;
+    const description = `The Bible names more than one place called ${n}. The Bible Atlas dataset lists ${g.length} separate places with this name, each with its own location, identification confidence and passages.`;
+    const url = placePath(slug);
+    return { title, description, alternates: { canonical: url }, openGraph: { title, description, type: "website", url, siteName: "Bible Atlas" }, twitter: { card: "summary", title, description } };
+  }
+  const p = find(slug);
   if (!p) return {};
   const name = displayName(p.id, p.n);
   const title = `${name} | Bible Atlas`;
@@ -40,7 +54,33 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 
 export default async function PlacePage({ params }: { params: Promise<{ slug: string }> }) {
-  const p = find((await params).slug);
+  const slug = (await params).slug;
+  const g = findGroup(slug);
+  if (g) {
+    const n = baseName(g[0].n);
+    return (
+      <main className="mx-auto max-w-2xl px-5 py-10 font-serif leading-relaxed">
+        <nav className="font-sans text-sm"><Link href="/" className="underline">Bible Atlas</Link></nav>
+        <h1 className="mt-6 text-4xl font-semibold leading-tight">{n} in the Bible: {g.length} possible places</h1>
+        <p className="mt-3 text-sm">The dataset lists {g.length} separate places named {n}. Choose one to see its location, identification and passages.</p>
+        <ul className="mt-5 divide-y divide-rule border-y border-rule">
+          {g.map((c) => {
+            const first = groupVerses(c.v)[0];
+            return (
+              <li key={c.id} className="py-3">
+                <Link href={placePath(slugs.get(c.id)!)} className="text-xl font-semibold underline">{displayName(c.id, c.n)}</Link>
+                <p className="mt-1 font-sans text-sm">
+                  {c.t}; at {c.ll[1].toFixed(3)}, {c.ll[0].toFixed(3)}; {TIER_LABEL[tierOf(c.c)].toLowerCase()} (score {Math.round(c.c / 10)} of 100)
+                  {first ? `; first passage ${first.name} ${first.text.split(";")[0]}` : ""}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      </main>
+    );
+  }
+  const p = find(slug);
   if (!p) notFound();
   const tier = tierOf(p.c);
   const groups = groupVerses(p.v);
@@ -53,7 +93,7 @@ export default async function PlacePage({ params }: { params: Promise<{ slug: st
     "@context": "https://schema.org",
     "@type": "Place",
     name,
-    ...(p.alt ? { alternateName: p.alt } : {}),
+    ...(dedupeAlt(name, p.alt).length ? { alternateName: dedupeAlt(name, p.alt) } : {}),
     url: `${SITE_URL}${placePath(slugs.get(p.id)!)}`,
     geo: { "@type": "GeoCoordinates", latitude: p.ll[1], longitude: p.ll[0] },
     additionalProperty: [
