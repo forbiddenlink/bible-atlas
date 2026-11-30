@@ -1,0 +1,127 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { groupVerses } from "@/lib/bible";
+import { hints, people, places, slugs, SITE_URL } from "@/lib/place-index";
+import { nearbyPlaces, placeIdForSlug, placePath } from "@/lib/slugs";
+import { withPlace } from "@/lib/place-url";
+import { TIER_LABEL, baseName, tierOf } from "@/lib/types";
+import { Swatch } from "@/components/Legend";
+
+export const dynamicParams = false;
+
+export function generateStaticParams() {
+  return places.map((p) => ({ slug: slugs.get(p.id)! }));
+}
+
+function find(slug: string) {
+  const id = placeIdForSlug(slug, slugs);
+  return id ? places.find((p) => p.id === id) : undefined;
+}
+
+const displayName = (id: string, n: string) => baseName(n) + (hints[id] ? ` (${hints[id]})` : "");
+const era = (y?: number) => (y === undefined ? "" : y < 0 ? `${-y} BC` : `AD ${y}`);
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const p = find((await params).slug);
+  if (!p) return {};
+  const name = displayName(p.id, p.n);
+  const title = `${name} | Bible Atlas`;
+  const description = `${name}: ${p.t}, ${TIER_LABEL[tierOf(p.c)].toLowerCase()} location (scholarly score ${Math.round(p.c / 10)} of 100), named in ${plural(p.v.length, "passage")}. Coordinates ${p.ll[1].toFixed(3)}, ${p.ll[0].toFixed(3)}.`;
+  const url = placePath(slugs.get(p.id)!);
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: { title, description, type: "website", url, siteName: "Bible Atlas" },
+    twitter: { card: "summary", title, description },
+  };
+}
+
+export default async function PlacePage({ params }: { params: Promise<{ slug: string }> }) {
+  const p = find((await params).slug);
+  if (!p) notFound();
+  const tier = tierOf(p.c);
+  const groups = groupVerses(p.v);
+  const near = nearbyPlaces(p, places, 6);
+  const born = (p.p ?? []).filter((s) => s.endsWith("b")).map((s) => people[parseInt(s)]);
+  const died = (p.p ?? []).filter((s) => s.endsWith("d")).map((s) => people[parseInt(s)]);
+  const name = baseName(p.n);
+
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Place",
+    name,
+    ...(p.alt ? { alternateName: p.alt } : {}),
+    url: `${SITE_URL}${placePath(slugs.get(p.id)!)}`,
+    geo: { "@type": "GeoCoordinates", latitude: p.ll[1], longitude: p.ll[0] },
+    additionalProperty: [
+      { "@type": "PropertyValue", name: "Place type", value: p.t },
+      { "@type": "PropertyValue", name: "Identification confidence (0 to 1000)", value: p.c },
+    ],
+  };
+
+  return (
+    <main className="mx-auto max-w-2xl px-5 py-10 font-serif leading-relaxed">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
+      <nav className="font-sans text-sm"><Link href="/" className="underline">Bible Atlas</Link></nav>
+      <p className="mt-6 font-sans text-xs uppercase tracking-widest text-muted">{p.t}</p>
+      <h1 className="text-4xl font-semibold leading-tight">{name}</h1>
+      {hints[p.id] && <p className="mt-0.5 font-sans text-sm text-muted">{hints[p.id]}</p>}
+      <p className="mt-4 font-sans">
+        <Link href={withPlace("/", p.id)} className="inline-block border border-rule px-3 py-2 text-sm underline" style={{ borderRadius: 2 }}>
+          Open {name} on the map
+        </Link>
+      </p>
+
+      {p.alt && <p className="mt-4 text-sm"><span className="text-muted">Also spelled: </span><span className="italic">{p.alt.join(", ")}</span></p>}
+
+      <section aria-labelledby="conf-h" className="mt-6 border-t border-rule pt-3">
+        <h2 id="conf-h" className="text-xl font-semibold">Identification</h2>
+        <p className="mt-1 flex items-center gap-2 font-sans text-sm"><Swatch tier={tier} /><span>{TIER_LABEL[tier]}, scholarly score {Math.round(p.c / 10)} of 100</span></p>
+        {p.m && (
+          <>
+            <p className="mt-2 font-sans text-sm text-muted">Other candidate sites proposed:</p>
+            <ul className="mt-1 font-sans text-sm">
+              {p.m.map(([n, s]) => (<li key={n} className="flex justify-between border-b border-rule/60 py-1"><span>{n}</span><span className="text-muted">{Math.round(s / 10)}</span></li>))}
+            </ul>
+          </>
+        )}
+        <p className="mt-2 font-sans text-xs text-muted">Plotted at {p.ll[1].toFixed(3)}, {p.ll[0].toFixed(3)} (latitude, longitude).</p>
+      </section>
+
+      <section aria-labelledby="ppl-h" className="mt-6 border-t border-rule pt-3">
+        <h2 id="ppl-h" className="text-xl font-semibold">People associated</h2>
+        {born.length + died.length === 0 ? (
+          <p className="mt-1 font-sans text-sm text-muted">No people linked here in the current data (birth and death places only).</p>
+        ) : (
+          <dl className="mt-1 font-sans text-sm">
+            {born.length > 0 && (<><dt className="text-muted">Born here</dt><dd className="font-serif text-base">{born.map((x) => `${x.n}${x.b !== undefined ? ` (${era(x.b)})` : ""}`).join(", ")}</dd></>)}
+            {died.length > 0 && (<><dt className="mt-1 text-muted">Died here</dt><dd className="font-serif text-base">{died.map((x) => `${x.n}${x.d !== undefined ? ` (${era(x.d)})` : ""}`).join(", ")}</dd></>)}
+          </dl>
+        )}
+      </section>
+
+      <section aria-labelledby="ref-h" className="mt-6 border-t border-rule pt-3">
+        <h2 id="ref-h" className="text-xl font-semibold">Passages ({p.v.length})</h2>
+        <ul className="mt-1 text-sm leading-relaxed">
+          {groups.map((g) => (<li key={g.book} className="py-1"><span className="font-semibold">{g.name}</span> {g.text}</li>))}
+        </ul>
+      </section>
+
+      <section aria-labelledby="near-h" className="mt-6 border-t border-rule pt-3">
+        <h2 id="near-h" className="text-xl font-semibold">Nearby places</h2>
+        <ul className="mt-1 font-sans text-sm">
+          {near.map((n) => (
+            <li key={n.id} className="py-1"><Link href={placePath(slugs.get(n.id)!)} className="underline">{displayName(n.id, n.n)}</Link> <span className="text-muted">({n.t})</span></li>
+          ))}
+        </ul>
+      </section>
+
+      <p className="mt-8 font-sans text-xs text-muted">
+        Place data: OpenBible.info Bible Geocoding Data, CC BY 4.0. <Link href="/about" className="underline">Sources and licenses</Link>
+      </p>
+    </main>
+  );
+}

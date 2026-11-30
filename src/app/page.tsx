@@ -3,6 +3,8 @@ import Atlas from "@/components/Atlas";
 import { baseName, buildHints, TIER_LABEL, tierOf, type Person, type Place } from "@/lib/types";
 import placesJson from "../../public/data/places.json";
 import { resolvePlaceId } from "@/lib/place-url";
+import { slugs } from "@/lib/place-index";
+import { placePath } from "@/lib/slugs";
 import peopleJson from "../../public/data/people.json";
 
 const places = placesJson as Place[];
@@ -22,7 +24,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
   return {
     title,
     description,
-    alternates: { canonical: `/?place=${p.id}` },
+    alternates: { canonical: placePath(slugs.get(p.id)!) },
     openGraph: { title, description, type: "website", url: `/?place=${p.id}`, siteName: "Bible Atlas" },
     twitter: { card: "summary_large_image", title, description },
   };
