@@ -1,0 +1,26 @@
+# Bible Atlas
+
+> Bible Atlas is a free, open prototype that joins a map of biblical places, the people tied to them, and passage references.
+
+Bible Atlas is a full-screen interactive map of places named in the Bible. Each place shows how sure scholars are of its location (firm, probable, or tentative), other candidate sites, people born or died there, and the passages that mention it, grouped by book. It shows references only, never verse text, so it is not a replacement for a study Bible. You can search by place name or by passage (for example "Bethel" or "Gen 28").
+
+## Main pages
+
+- [Map](https://bible-atlas-five.vercel.app/): the interactive map with search and a side panel for the selected place.
+- [Sources and licenses](https://bible-atlas-five.vercel.app/about): attributions and licenses for the place data, people data, and map tiles.
+- [Sitemap](https://bible-atlas-five.vercel.app/sitemap.xml): lists every place page.
+
+## Place pages
+
+Each place has its own page at `/place/<slug>` (for example [Hebron](https://bible-atlas-five.vercel.app/place/hebron)) with its name, alternate spellings, location confidence, related people, and verse references. Places that share a name are grouped under a shared page, and each also has its own page with a dataset id appended to the slug.
+
+## Data sources
+
+- Places, coordinates, confidence, and verse references: [OpenBible.info Bible Geocoding Data](https://github.com/openbibleinfo/Bible-Geocoding-Data) (CC BY 4.0).
+- People (birth and death places): [Theographic Bible Metadata](https://github.com/robertrouse/theographic-bible-metadata) (CC BY-SA 4.0).
+- Basemap tiles: [OpenFreeMap](https://openfreemap.org) (OpenStreetMap data).
+
+## Known limits
+
+- People links cover birth and death places only, so a small number of people appear.
+- The basemap is modern geography, and each place is a single point.
