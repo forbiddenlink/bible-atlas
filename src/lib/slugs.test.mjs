@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { slugify, buildSlugs, placeIdForSlug, placePath, buildSitemapEntries, nearbyPlaces, duplicateGroups, resolveSlug, dedupeAlt } from "./slugs.ts";
 
-const P = (id, n, ll = [35, 31]) => ({ id, n, t: "settlement", ll, c: 500, v: [] });
+const P = (id, n, ll = [35, 31]) => ({ id, n, t: "settlement", ll, c: 500, v: ["Gen.1.1"] });
 
 test("slugify makes lowercase ascii hyphenated slugs", () => {
   assert.equal(slugify("Abel-beth-maacah"), "abel-beth-maacah");
@@ -97,4 +97,16 @@ test("sitemap includes disambiguation pages", () => {
 test("dedupeAlt drops the place name and case-insensitive repeats", () => {
   assert.deepEqual(dedupeAlt("Antioch", ["Antioch", "antioch", "Antioch of Syria", "ANTIOCH OF SYRIA", " "]), ["Antioch of Syria"]);
   assert.deepEqual(dedupeAlt("X", undefined), []);
+});
+
+test("sitemap excludes places with no passages and canonicalised duplicates", () => {
+  const mk = (id, v) => ({ id, n: `P${id}`, t: "city", ll: [35, 31], c: 500, v });
+  const places = [mk("keep", ["Gen.1.1"]), mk("empty", []), mk("aacc081", ["Gen.1.1"]), mk("aaa3eca", ["Gen.1.1"])];
+  const m = buildSlugs(places);
+  const urls = buildSitemapEntries("https://e.test", places, m).map((x) => x.url);
+  assert.ok(urls.includes("https://e.test/place/" + m.get("keep")));
+  assert.ok(urls.includes("https://e.test/place/" + m.get("aaa3eca")));
+  assert.ok(!urls.includes("https://e.test/place/" + m.get("empty")), "no-passage place is excluded");
+  assert.ok(!urls.includes("https://e.test/place/" + m.get("aacc081")), "duplicate is excluded");
+  assert.equal(urls.length, 4);
 });
