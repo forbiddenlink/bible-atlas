@@ -5,6 +5,7 @@ import { groupVerses } from "@/lib/bible";
 import { groups, hints, people, places, slugs, SITE_URL } from "@/lib/place-index";
 import { dedupeAlt, nearbyPlaces, placePath, resolveSlug } from "@/lib/slugs";
 import { withPlace } from "@/lib/place-url";
+import { placeMeta, groupMeta, displayName as nameWithHint } from "@/lib/place-meta";
 import { TIER_LABEL, baseName, tierOf } from "@/lib/types";
 import { Swatch } from "@/components/Legend";
 
@@ -24,25 +25,21 @@ function findGroup(slug: string) {
   return t?.kind === "group" ? t.ids.map((id) => places.find((p) => p.id === id)!) : undefined;
 }
 
-const displayName = (id: string, n: string) => baseName(n) + (hints[id] ? ` (${hints[id]})` : "");
+const displayName = (id: string, n: string) => nameWithHint(n, hints[id]);
 const era = (y?: number) => (y === undefined ? "" : y < 0 ? `${-y} BC` : `AD ${y}`);
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const slug = (await params).slug;
   const g = findGroup(slug);
   if (g) {
     const n = baseName(g[0].n);
-    const title = `${n} in the Bible: ${g.length} possible places | Bible Atlas`;
-    const description = `The Bible names more than one place called ${n}. The Bible Atlas dataset lists ${g.length} separate places with this name, each with its own location, identification confidence and passages.`;
+    const { title, description } = groupMeta(n, g.length);
     const url = placePath(slug);
     return { title, description, alternates: { canonical: url }, openGraph: { title, description, type: "website", url, siteName: "Bible Atlas" }, twitter: { card: "summary", title, description } };
   }
   const p = find(slug);
   if (!p) return {};
-  const name = displayName(p.id, p.n);
-  const title = `${name} | Bible Atlas`;
-  const description = `${name}: ${p.t}, ${TIER_LABEL[tierOf(p.c)].toLowerCase()} location (scholarly score ${Math.round(p.c / 10)} of 100), named in ${plural(p.v.length, "passage")}. Coordinates ${p.ll[1].toFixed(3)}, ${p.ll[0].toFixed(3)}.`;
+  const { title, description } = placeMeta(p, hints[p.id]);
   const url = placePath(slugs.get(p.id)!);
   return {
     title,
