@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { baseName, type Place } from "./types.ts";
+import { inSitemap } from "./place-meta.ts";
 
 /** URL path for a place page. */
 export const placePath = (slug: string) => `/place/${slug}`;
@@ -111,7 +112,7 @@ export function buildSitemapEntries(
   ];
   for (const p of places) {
     const s = slugs.get(p.id);
-    if (s) entries.push({ url: `${siteUrl}${placePath(s)}`, changeFrequency: "yearly", priority: 0.5 });
+    if (s && inSitemap(p)) entries.push({ url: `${siteUrl}${placePath(s)}`, changeFrequency: "yearly", priority: 0.5 });
   }
   for (const s of groups.keys()) entries.push({ url: `${siteUrl}${placePath(s)}`, changeFrequency: "yearly", priority: 0.5 });
   return entries;
@@ -123,6 +124,20 @@ function km(a: [number, number], b: [number, number]): number {
   const dLon = rad(b[0] - a[0]);
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLon / 2) ** 2;
   return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+
+/** Radius and minimum count for a place to have a "local cluster" of neighbours (see facts() in pseo-quality.ts). */
+export const NEARBY_KM = 25;
+export const NEARBY_MIN = 3;
+
+/** The `limit` closest other places with their distance in km, optionally only those within `maxKm`. */
+export function nearbyWithDistance(place: Place, all: Place[], limit: number, maxKm = Infinity): { place: Place; km: number }[] {
+  return all
+    .filter((p) => p.id !== place.id)
+    .map((p) => ({ place: p, km: km(place.ll, p.ll) }))
+    .filter((x) => x.km <= maxKm)
+    .sort((a, b) => a.km - b.km || (a.place.id < b.place.id ? -1 : 1))
+    .slice(0, limit);
 }
 
 /** The `limit` closest other places by great-circle distance; ties break on id. */

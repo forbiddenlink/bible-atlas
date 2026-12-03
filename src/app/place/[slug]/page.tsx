@@ -3,9 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { groupVerses } from "@/lib/bible";
 import { groups, hints, people, places, slugs, SITE_URL } from "@/lib/place-index";
-import { dedupeAlt, nearbyPlaces, placePath, resolveSlug } from "@/lib/slugs";
+import { NEARBY_KM, dedupeAlt, nearbyWithDistance, placePath, resolveSlug } from "@/lib/slugs";
 import { withPlace } from "@/lib/place-url";
-import { placeMeta, groupMeta, displayName as nameWithHint } from "@/lib/place-meta";
+import { canonicalId, isNoindex, placeMeta, groupMeta, displayName as nameWithHint } from "@/lib/place-meta";
 import { TIER_LABEL, baseName, tierOf } from "@/lib/types";
 import { Swatch } from "@/components/Legend";
 
@@ -41,11 +41,13 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   if (!p) return {};
   const { title, description } = placeMeta(p, hints[p.id]);
   const url = placePath(slugs.get(p.id)!);
+  const canonical = placePath(slugs.get(canonicalId(p))!);
   return {
     title,
     description,
-    alternates: { canonical: url },
-    openGraph: { title, description, type: "website", url, siteName: "Bible Atlas" },
+    ...(isNoindex(p) ? { robots: { index: false, follow: true } } : {}),
+    alternates: { canonical },
+    openGraph: { title, description, type: "website", url: canonical, siteName: "Bible Atlas" },
     twitter: { card: "summary", title, description },
   };
 }
@@ -81,7 +83,9 @@ export default async function PlacePage({ params }: { params: Promise<{ slug: st
   if (!p) notFound();
   const tier = tierOf(p.c);
   const groups = groupVerses(p.v);
-  const near = nearbyPlaces(p, places, 6);
+  const near = nearbyWithDistance(p, places, 6);
+  const cluster = nearbyWithDistance(p, places, Infinity, NEARBY_KM).length;
+  const books = new Set(groups.map((g) => g.book)).size;
   const born = (p.p ?? []).filter((s) => s.endsWith("b")).map((s) => people[parseInt(s)]);
   const died = (p.p ?? []).filter((s) => s.endsWith("d")).map((s) => people[parseInt(s)]);
   const name = baseName(p.n);
@@ -113,6 +117,16 @@ export default async function PlacePage({ params }: { params: Promise<{ slug: st
       </p>
 
       {p.alt && <p className="mt-4 text-sm"><span className="text-muted">Also spelled: </span><span className="italic">{p.alt.join(", ")}</span></p>}
+
+      <section aria-labelledby="ctx-h" className="mt-6 border-t border-rule pt-3">
+        <h2 id="ctx-h" className="text-xl font-semibold">Context</h2>
+        <p className="mt-1 text-sm">
+          In the dataset {name} is a {p.t} whose location is rated "{TIER_LABEL[tier].toLowerCase()}"
+          {p.v.length > 0 ? `, named in ${p.v.length} ${p.v.length === 1 ? "passage" : "passages"} across ${books} ${books === 1 ? "book" : "books"}` : " and no passages recorded"}
+          {p.m && p.m.length > 0 ? `. The leading candidate site is ${p.m[0][0]}${p.m.length > 1 ? `, with ${p.m.length - 1} other ${p.m.length === 2 ? "candidate" : "candidates"}` : ""}` : ""}.
+          {near[0] ? ` The closest other place is ${displayName(near[0].place.id, near[0].place.n)}, ${near[0].km < 10 ? near[0].km.toFixed(1) : Math.round(near[0].km)} km away.` : ""}
+        </p>
+      </section>
 
       <section aria-labelledby="conf-h" className="mt-6 border-t border-rule pt-3">
         <h2 id="conf-h" className="text-xl font-semibold">Identification</h2>
@@ -149,9 +163,13 @@ export default async function PlacePage({ params }: { params: Promise<{ slug: st
 
       <section aria-labelledby="near-h" className="mt-6 border-t border-rule pt-3">
         <h2 id="near-h" className="text-xl font-semibold">Nearby places</h2>
+        <p className="mt-1 font-sans text-sm text-muted">
+          {cluster > 0 ? `${cluster} other ${cluster === 1 ? "place lies" : "places lie"} within ${NEARBY_KM} km of ${name} in the dataset. ` : `No other place in the dataset lies within ${NEARBY_KM} km of ${name}. `}
+          Closest first, straight-line distance.
+        </p>
         <ul className="mt-1 font-sans text-sm">
           {near.map((n) => (
-            <li key={n.id} className="py-1"><Link href={placePath(slugs.get(n.id)!)} className="underline">{displayName(n.id, n.n)}</Link> <span className="text-muted">({n.t})</span></li>
+            <li key={n.place.id} className="py-1"><Link href={placePath(slugs.get(n.place.id)!)} className="underline">{displayName(n.place.id, n.place.n)}</Link> <span className="text-muted">({n.place.t}, {n.km < 10 ? n.km.toFixed(1) : Math.round(n.km)} km)</span></li>
           ))}
         </ul>
       </section>

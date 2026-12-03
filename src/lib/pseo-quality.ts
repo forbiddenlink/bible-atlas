@@ -4,8 +4,8 @@
 // title/description uniqueness) adapted from github.com/lisbeth718/pseo-skills (MIT),
 // skills pseo-quality-guard and pseo-scale. No text copied.
 import { buildHints, type Place } from "./types.ts";
-import { buildSlugs, duplicateGroups } from "./slugs.ts";
-import { groupMeta, placeMeta } from "./place-meta.ts";
+import { NEARBY_KM, NEARBY_MIN, buildSlugs, duplicateGroups, nearbyWithDistance } from "./slugs.ts";
+import { groupMeta, inSitemap, placeMeta } from "./place-meta.ts";
 import { baseName } from "./types.ts";
 
 export type Person = { id: string; n: string };
@@ -22,12 +22,19 @@ export type Failures = {
   nearDuplicate: string[];
 };
 
-/** A place needs at least this many of: alternate names, candidate sites, passages, linked people. */
+/** A place needs at least this many of: alternate names, candidate sites, passages, linked people, local cluster. */
 export const MIN_FACTS = 2;
 export const NEAR_DUP = 0.8;
 
-export function facts(p: Place): number {
-  return (p.alt?.length ? 1 : 0) + (p.m?.length ? 1 : 0) + (p.v.length ? 1 : 0) + (p.p?.length ? 1 : 0);
+/**
+ * Independent facts on the page. The fifth, "local cluster", is counted only when `all` is given and at least
+ * NEARBY_MIN other places lie within NEARBY_KM. Why that is honest: the page renders those places by name with
+ * their real distance, and the list is specific to the spot (it differs from page to page and is empty for
+ * isolated places). A bare "nearest 6" list would not qualify, because every place has one, wherever it is.
+ */
+export function facts(p: Place, all?: Place[]): number {
+  const cluster = all && nearbyWithDistance(p, all, NEARBY_MIN, NEARBY_KM).length >= NEARBY_MIN ? 1 : 0;
+  return (p.alt?.length ? 1 : 0) + (p.m?.length ? 1 : 0) + (p.v.length ? 1 : 0) + (p.p?.length ? 1 : 0) + cluster;
 }
 
 export function isSufficient(p: Place): boolean {
@@ -70,7 +77,9 @@ export function auditPlaces(places: Place[], people: Person[]): Failures {
   const out: Failures = { insufficient: [], thin: [], duplicateTitle: [], duplicateDescription: [], nearDuplicate: [] };
   const ok = places.filter((p) => { const s = isSufficient(p); if (!s) out.insufficient.push(p.id); return s; });
 
-  for (const p of ok) if (facts(p) < MIN_FACTS || p.v.length === 0) out.thin.push(slugs.get(p.id)!);
+  // Noindexed (no passages) and canonicalised duplicates are not in the sitemap, so the ratchet covers only pages that are.
+  const indexed = ok.filter(inSitemap);
+  for (const p of indexed) if (facts(p, places) < MIN_FACTS) out.thin.push(slugs.get(p.id)!);
 
   const byTitle = new Map<string, string[]>();
   const byDesc = new Map<string, string[]>();
@@ -89,11 +98,11 @@ export function auditPlaces(places: Place[], people: Person[]): Failures {
   for (const v of byDesc.values()) if (v.length > 1) out.duplicateDescription.push(...v);
 
   // Pairwise Jaccard; 1.3k pages is under a million cheap comparisons. Revisit (MinHash) past ~10k pages.
-  const toks = ok.map((p) => tokens(p, people));
+  const toks = indexed.map((p) => tokens(p, people));
   const dup = new Set<string>();
-  for (let i = 0; i < ok.length; i++)
-    for (let j = i + 1; j < ok.length; j++)
-      if (jaccard(toks[i], toks[j]) >= NEAR_DUP) { dup.add(slugs.get(ok[i].id)!); dup.add(slugs.get(ok[j].id)!); }
+  for (let i = 0; i < indexed.length; i++)
+    for (let j = i + 1; j < indexed.length; j++)
+      if (jaccard(toks[i], toks[j]) >= NEAR_DUP) { dup.add(slugs.get(indexed[i].id)!); dup.add(slugs.get(indexed[j].id)!); }
   out.nearDuplicate.push(...dup);
   for (const k of Object.keys(out) as (keyof Failures)[]) out[k] = [...new Set(out[k])].sort();
   return out;
