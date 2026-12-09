@@ -13,3 +13,4 @@ allowBuilds:
 overrides:
   "glob@13": ">=14.0.2 <15"
   "minimatch@10": ">=11.0.1 <12"
+  "terser@5": ">=5.51.3 <6"
